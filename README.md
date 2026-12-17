@@ -2,11 +2,11 @@
 Microsoft's setup process, written by a Linux user who got tired of doing things the normal way.
 
 # What is Wininstall?
-Wininstall is a Linux script, written in bash, that allows you to install Windows from a Linux system. With this script, you can:
+Wininstall is a bash script that allows you to install Windows entirely within Linux. With this script, you can:
 - Install Windows versions starting with Windows Vista, on both BIOS and UEFI based systems (UEFI is only supported on Windows 8 or later).
 - Bypass all checks for system requirements on Windows 11
-- Install Windows to portable media, such as external USB SSD and HDD drives, and even some flash drives, provided they are actually fast enough to run a full operating system
-- Have a fully functional Windows operating system up in just minutes.
+- Install Windows to portable media, such as external USB SSD and HDD drives (Windows 8 and later).
+- Have a fully functional Windows install up and running in just minutes.
 # How to use
 Simply run `./wininstall.sh` and follow the onscreen prompts.
 # Supported Windows versions
@@ -20,18 +20,22 @@ Simply run `./wininstall.sh` and follow the onscreen prompts.
 | Windows Vista | Supported on BIOS firmware only, with limited driver support |
 | Windows XP and earlier | Not supported |
 
-Please note that although Windows 7 and Windows Vista X64 do have partial support for UEFI firmware, this script currently only supports BIOS mode installs for them at this time, as noted in the table above. If you attempt to install either of them on UEFI firmware, the script will revert to installing in BIOS mode by default. You might still be able to boot the install, provided that your firmware has UEFI CSM support and that it is enabled in firmware.
+Please note that although Windows 7 X64 does have partial support for UEFI firmware, this script currently only supports BIOS mode installs at this time for Windows 7, as noted in the table above. If you attempt to install Windows 7 on UEFI firmware, the script will revert to installing in BIOS mode by default. You might still be able to boot the install, provided that your firmware has UEFI CSM support and that it is enabled in firmware.
+
+## Limitations for machines without hardware virtualization
+
+There are some steps that wininstall cannot perform natively, including laying down boot files and offline driver injection. For these steps, wininstall makes a Windows PE image from the ISO you supplied and boots it using QEMU. For this reason, it is highly recommended that you have hardware virtualization enabled in your PC's firmware. Wininstall still works without it enabled, but the steps that require Windows PE will be slower to complete, especially offline driver injection. A driver pack that would normally take a few minutes to install with virtualization enabled could take an hour or more to complete with it disabled.
 
 ## Windows Vista limitations
-Windows Vista predates several of the tools this script normally uses, so Vista installs work a little differently:
-- **Drivers:** Vista has no DISM, so additional drivers can't be added to the Windows image itself. Instead, the drivers are copied to `C:\drivers`, and Windows is told to search those folders when it finds new hardware, which includes the first boot. This works for drivers such as chipset, network, graphics and audio drivers, but **not for drivers that Windows needs in order to boot**, such as an AHCI or RAID storage controller driver that Vista doesn't include. If your disk controller needs one of those, Vista won't be able to boot from the disk.
-- **Partition layout:** Vista is installed to a single partition that fills the disk, which is the same layout Vista's own Setup creates.
-- **Drive letter:** Microsoft built the Vista installation images on drive D:, so the registry and the folder links inside them (such as `C:\Documents and Settings`) point to D:. Vista's Setup changes all of these to C: when it installs Windows, and this script does the same, which is why Python's hivex module is needed for Vista.
-- **Boot configuration:** Vista has no bcdboot, so the boot configuration is built the same way Vista's Setup builds it, starting from the template that comes with Windows (`Windows\System32\config\BCD-Template`).
-- **Boot code:** the boot code at the start of the disk comes from syslinux, because the `bootsect` tool on some Vista discs can't write it. Syslinux's boot code simply starts the active partition, so Windows boots normally.
-- **Recovery:** Vista's installation images don't include the Windows Recovery Environment, so no recovery partition is created.
+Windows Vista predates much of the moddern tooling Microsoft introduced for performing manuall Windows installs and image manipulation, including DISM and bcdboot, which only exist in Windows 7 and later. As a result, there are some limitations as to what this script can do during install:
+- **Drivers:** Vista does not have DISM, which is used to inject drivers offline. Windows searches for and installs the drivers at first boot instead, wich means critical drivers, such as storage drivers, can't be installed ahead of time, so installing to hardware that requires additional storage drivers is unsupported at this time.
+- **Drive letter:** Microsoft built the Vista installation images on drive D:, and never bothered changing it in the setup image. As a result, Windows Vista has a bunch of symbolic links and registry values that all point to D: instead of C:, which leads to setup instantly failing if left unchanged. Wininstall has to change everything to C: manually, and because of this, Python3's `hivex` module is a dependency for Vista installs.
+- **Boot configuration:** Vista has no bcdboot, so wininstall has to replicate the BCD entries Vista's own setup would create them. This works most times, but there may be some edge cases where setup throws errors on certain hardware configurations.
+- **Boot code:** Windows Vista's `bootsect` tool can't write boot code for NT6, so we skip using `bootsect` entirely for this reason. Also for this reason, `syslinux` is required for a Windows Vista installation. Syslinux's boot code simply starts the active partition, so Windows boots normally.
 
-Also, it is worth noting that ISO files that contain an install.esd file, such as the ISO files generated by the Windows Media Creation Tool, are currently **not supported** at this time. You should try to use a genuine ISO file directly from Microsoft if possible. I recommend using Mass Grave's [Microsoft Software Download Listing](https://msdl.gravesoft.dev/). It allows you to download genuine Windows ISO's directly from Microsoft's servers. You could also just go to [Microsoft's official site](https://www.microsoft.com/en-us/software-download/windows11) and download the ISO from there.
+## Install.esd files (not supported)
+At this time, ISO files that contain an install.esd file, such as the ISO files generated by the Windows Media Creation Tool, are currently **not supported**. If you feed wininstall an ISO with one of these files it will be refused. You should try to use a genuine ISO file directly from Microsoft if possible. I recommend using Mass Grave's [Microsoft Software Download Listing](https://msdl.gravesoft.dev/). It allows you to download genuine Windows ISO's directly from Microsoft's servers. You can also just go to [Microsoft's official site](https://www.microsoft.com/en-us/software-download/windows11) and download the ISO from there.
+
 # Requirements
 - A Windows Vista or later ISO file, either 32 or 64 bit
 - A drive large enough to run Windows
@@ -46,3 +50,7 @@ You also need the following programs installed on your system:
 - sfdisk
 - syslinux (only needed for Windows Vista)
 - wimlib
+
+# AI disclosure notice
+
+Portions of this project were built with the help of Claude Code. If you have a problem with this, simply don't use the project.

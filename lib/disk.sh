@@ -2,22 +2,79 @@
 #Recovery partitions are only created when the install path sets winre, and installs paths can ask for a single
 #partition by setting singlepartition
 #This file is sourced by wininstall.sh and isn't meant to be run on its own
+function list_disks {
+	#Writes a menu line for every disk to $tempdir/disks, describing it by model, size and how it's connected
+	#The device path of each disk goes in the disklist array, in the same order, so a menu choice can be turned back into a device
+	#lsblk -I limits the list to the major device numbers of SCSI, SATA, USB, NVMe and SD card disks
+	local dev model vendor tran rm line serial i
+	disklist=()
+	local lines=()
+	while read -r dev; do
+		disklist+=("$dev")
+		#Each value is read separately, because models and vendors can contain spaces
+		model="$(lsblk -dno MODEL "$dev" | awk '{$1=$1; print}')"
+		vendor="$(lsblk -dno VENDOR "$dev" | awk '{$1=$1; print}')"
+		tran="$(lsblk -dno TRAN "$dev" | awk '{$1=$1; print}')"
+		rm="$(lsblk -dno RM "$dev" | awk '{$1=$1; print}')"
+		#Add the vendor in front of the model, unless the model already starts with it or it's a generic vendor like ATA or USB
+		if [ "$vendor" ] && [ "$vendor" != "ATA" ] && [ "$vendor" != "USB" ] && [[ "${model,,}" != "${vendor,,}"* ]]; then
+			model="$vendor${model:+ $model}"
+		fi
+		line="${model:-Unknown disk}, $(print_in_human_readable_format "$(lsblk -bdno SIZE "$dev")")"
+		case "$tran" in
+		"") ;;
+		nvme) line+=", NVMe" ;;
+		mmc) line+=", SD card" ;;
+		*) line+=", ${tran^^}" ;;
+		esac
+		if [ "$rm" = "1" ]; then
+			line+=", removable"
+		fi
+		lines+=("$line")
+	done < <(lsblk -dI3,8,65,66,67,68,69,70,71,128,129,130,131,132,133,134,135,179,180,259 -rnp -o NAME)
+	#Two identical disks would get identical lines, so those get their serial number added to tell them apart
+	#Duplicates are found in a copy of the list, so adding a serial to one disk doesn't hide its twin
+	local original=("${lines[@]}")
+	for i in "${!lines[@]}"; do
+		if [ "$(printf '%s\n' "${original[@]}" | grep -cxF -- "${original[$i]}")" -gt 1 ]; then
+			serial="$(lsblk -dno SERIAL "${disklist[$i]}" | awk '{$1=$1; print}')"
+			lines[$i]+=", serial ${serial:-unknown}"
+		fi
+	done
+	printf '%s\n' "${lines[@]}" >"$tempdir/disks"
+	#The last option refreshes the list
+	echo "Refresh" >>"$tempdir/disks"
+}
+function check_legacy_disk {
+	#Windows 7 and earlier can't be installed to removable media, and have no NVMe driver
+	#Prints an error and returns 1 if the disk in $1 can't be used, using majorversion to name the Windows version
+	if is_removable "$1"; then
+		echo "Error: Windows $majorversion cannot be installed to removable media" 1>&2
+		return 1
+	elif [ "$(lsblk -dno TRAN "$1" | awk '{$1=$1; print}')" = "nvme" ]; then
+		echo "Error: NVMe drives are not supported by Windows $majorversion" 1>&2
+		return 1
+	fi
+}
 function disk_select {
 	local i=""
 	#Print disks to a file
-	lsblk -bdI3,8,65,66,67,68,69,70,71,128,129,130,131,132,133,134,135,179,180,259 -rnoNAME,SIZE -p | numfmt --field=2 --to=si --suffix=B >"$tempdir/disks"
-	#Echo the refresh option
-	echo "Refresh" >>"$tempdir/disks"
+	list_disks
 	while [ -z "$i" ]; do
 		#Here comes the fun part
 		create_menu "$tempdir/disks" "Please Select the Disk where Windows should be installed"
-		local i="$(echo "$itemname" | awk '{print $1}')"
 		if [ "$itemname" = "Refresh" ]; then
+			#create_menu uses i as well, so it has to be cleared for the loop to show the menu again
 			unset i
 			#Print disks to file, overwriting the original
-			lsblk -bdI3,8,65,66,67,68,69,70,71,128,129,130,131,132,133,134,135,179,180,259 -rnoNAME,SIZE -p | numfmt --field=2 --to=si --suffix=B >"$tempdir/disks"
-			#Echo the refresh option
-			echo "Refresh" >>"$tempdir/disks"
+			list_disks
+			continue
+		fi
+		#The menu shows disks by model, so the option number is used to find the device itself
+		local i="${disklist[$(($option - 1))]}"
+		#The install path can turn down disks its Windows version can't use, after printing why
+		if ! path_check_disk "$i"; then
+			unset i
 			continue
 		elif [ "$(lsblk -bdrnoSIZE "$i")" -lt "$minsize" ]; then
 			#The disk is too small
@@ -26,7 +83,7 @@ function disk_select {
 			continue
 		fi
 	done
-	#All checks have completed, so we Print the disk to stdout
+	#All checks have completed, so we save the disk
 	disk="$i"
 }
 function umount_disk {

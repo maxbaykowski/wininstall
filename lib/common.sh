@@ -36,7 +36,7 @@ function total_sectors {
 	echo "$(($(cat "/sys/block/$(basename "$1")/size") * 512 / sectorsize))"
 }
 function print_in_human_readable_format {
-	numfmt --to=si --suffix=B --format '%1f' "$1"
+	numfmt --to=si --round=nearest --suffix=B --format '%1f' "$1"
 }
 function is_blk {
 	if [ -z "$1" ] || ! lsblk -nroNAME -p | grep -qw "$1"; then

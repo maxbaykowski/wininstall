@@ -4,6 +4,7 @@
 #
 #Every install path defines the same hook functions, which wininstall.sh calls at fixed points:
 #path_prepare                   Checks requirements and adjusts settings before anything is chosen or touched
+#path_check_disk                Prints an error and returns 1 if the selected disk in $1 can't be used, so another can be chosen
 #path_detect_recovery           Sets winre to the recovery image to install, or leaves it empty for no recovery partition
 #path_after_partition           Runs after the disk is partitioned, before formatting
 #path_generate_install_script   Writes install.bat, and anything else the Windows PE needs, to $tempdir/scripts
@@ -116,6 +117,26 @@ function path_prepare {
 		echo "Warning: Installing Windows $majorversion on UEFI firmware is unsupported, reverting to BIOS" 1>&2
 		fw="bios"
 		read -t 1
+	fi
+}
+function path_check_disk {
+	#Windows 7 can't use removable media or NVMe drives, later versions can
+	if [ "$majorversion" = "7" ]; then
+		check_legacy_disk "$1"
+		return
+	fi
+	#In UEFI mode, Windows 8 up to Windows 10 version 1703 (build 15063) only sees the first partition on removable media
+	#Disks with the fixed attribute, like most external hard drives, show all their partitions, so only RM=1 disks are affected
+	#We don't block the install, but the user has to agree to continue, or they're sent back to the disk menu
+	if [ "$fw" = "uefi" ] && [ "$(lsblk -dno RM "$1" | awk '{$1=$1; print}')" = "1" ]; then
+		local build
+		build="$(get_build "$image")"
+		if [ "$majorversion" = "8" ] || [ "$majorversion" = "8.1" ] || { [ "$majorversion" = "10" ] && [[ "$build" =~ ^[0-9]+$ ]] && [ "$build" -lt 15063 ]; }; then
+			#The explanation is part of the prompt, so it's shown again if the user presses a different key
+			if [ "$(yes_no "Warning: Windows $majorversion${build:+ build $build} can only see the first partition on this drive, so it will most likely fail to boot. Continue anyway?")" != "y" ]; then
+				return 1
+			fi
+		fi
 	fi
 }
 function path_detect_recovery {

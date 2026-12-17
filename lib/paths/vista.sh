@@ -363,6 +363,10 @@ function path_prepare {
 		exit 1
 	fi
 }
+function path_check_disk {
+	#Vista can't use removable media or NVMe drives
+	check_legacy_disk "$1"
+}
 function path_detect_recovery {
 	#Windows Vista's images don't contain a recovery environment at all
 	winre=""

@@ -49,6 +49,11 @@ function min_size {
 	#If nothing is found we print nothing and return 1
 	return 1
 }
+function get_build {
+	#Prints the build number of an image in the WIM, such as 15063
+	#$1 is the image's position in the WIM, the same number image_select returns
+	xmlstarlet sel -t -v "/WIM/IMAGE[$1]/WINDOWS/VERSION/BUILD" "$tempdir/wiminfo.xml"
+}
 function install_path {
 	#Prints the name of the install path in lib/paths that installs the given Windows version
 	#Windows Vista has none of the newer deployment tools, so it has its own path
