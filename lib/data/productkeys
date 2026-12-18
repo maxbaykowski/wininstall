@@ -1,0 +1,40 @@
+#Default product keys for Windows Vista, 7, 8 and 8.1, separated by tabs: the Windows version, the edition as the image names it, and the key
+#Default keys install an edition without activating it, so the user can activate it later with their own key
+#Windows 7 discs list these keys themselves in sources/product.ini, which is read first, so this table is for discs without it
+#Sources:
+#Windows Vista: Microsoft's "Urgent notice: Windows Welcome may not prompt for end user to input product key", https://learn.microsoft.com/en-us/archive/blogs/backroom/urgent-notice-windows-welcome-may-not-prompt-for-end-user-to-input-product-key
+#Windows Vista Enterprise, which is only sold through volume licensing: Microsoft's KMS client keys, https://learn.microsoft.com/en-us/windows-server/get-started/kms-client-activation-keys
+#Windows Vista Starter has no default key, as it was only sold preinstalled on new computers
+#Windows 7: sources/product.ini on Microsoft's Windows 7 SP1 discs
+#Windows 8 and 8.1: Winaero's list of generic keys, https://winaero.com/generic-key-to-install-windows/, as Microsoft no longer publishes them
+Vista	Business	4D2XH-PRBMM-8Q22B-K8BM3-MRW4W
+Vista	BusinessN	76884-QXFY2-6Q2WX-2QTQ8-QXX44
+Vista	HomeBasic	RCG7P-TX42D-HM8FM-TCFCW-3V4VD
+Vista	HomeBasicN	HY2VV-XC6FF-MD6WV-FPYBQ-GFJBT
+Vista	HomePremium	X9HTF-MKJQQ-XK376-TJ7T4-76PKF
+Vista	Ultimate	VMCB9-FDRV6-6CDQM-RV23K-RP8F7
+Vista	Enterprise	VKK3X-68KWM-X2YGT-QR4M6-4BWMV
+Vista	EnterpriseN	VTC42-BM838-43QHV-84HX6-XJXKV
+7	Starter	7Q28W-FT9PC-CMMYT-WHMY2-89M6G
+7	StarterN	D4C3G-38HGY-HGQCV-QCWR8-97FFR
+7	StarterE	BRQCV-K7HGQ-CKXP6-2XP7K-F233B
+7	HomeBasic	YGFVB-QTFXQ-3H233-PTWTJ-YRYRV
+7	HomeBasicN	MD83G-H98CG-DXPYQ-Q8GCR-HM8X2
+7	HomeBasicE	VTKM9-74GQY-K3W94-47DHV-FTXJY
+7	HomePremium	RHPQ2-RMFJH-74XYM-BH4JX-XM76F
+7	HomePremiumN	D3PVQ-V7M4J-9Q9K3-GG4K3-F99JM
+7	HomePremiumE	76BRM-9Q4K3-QDJ48-FH4F3-9WT2R
+7	Professional	HYF8J-CVRMY-CM74G-RPHKF-PW487
+7	ProfessionalN	BKFRB-RTCT3-9HW44-FX3X8-M48M6
+7	ProfessionalE	3YHKG-DVQ27-RYRBX-JMPVM-WG38T
+7	Ultimate	D4F6K-QK3RD-TMVMJ-BBMRX-3MBMV
+7	UltimateN	HTJK6-DXX8T-TVCR6-KDG67-97J8Q
+7	UltimateE	TWMF7-M387V-XKW4Y-PVQQD-RK7C8
+7	Enterprise	H7X92-3VPBB-Q799D-Y6JJ3-86WC6
+7	EnterpriseE	H3V6Q-JKQJG-GKVK3-FDDRF-TCKVR
+8	Core	FB4WR-32NVD-4RW79-XQFWH-CYQG3
+8	Professional	XKY4K-2NRWR-8F6P2-448RF-CRYQH
+8	ProfessionalWMC	RR3BN-3YY9P-9D7FC-7J4YF-QGJXW
+8.1	Core	334NH-RXG76-64THK-C7CKG-D3VPT
+8.1	Professional	XHQ8N-C3MCJ-RQXB6-WCHYG-C9WKB
+8.1	ProfessionalWMC	GBFNG-2X3TC-8R27F-RMKYB-JK7QT

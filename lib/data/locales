@@ -1,0 +1,31 @@
+#Region formats offered in wininstall's menu, separated by tabs: the Windows locale name, its name in English, and the keyboard Windows uses by default for it
+#The keyboard is written as Windows' InputLocale value, the language ID followed by the keyboard layout ID
+#Any other locale can still be typed in by its name, such as hi-IN
+en-US	English (United States)	0409:00000409
+en-GB	English (United Kingdom)	0809:00000809
+en-CA	English (Canada)	1009:00000409
+en-AU	English (Australia)	0c09:00000409
+en-IN	English (India)	4009:00000409
+fr-FR	French (France)	040c:0000040c
+fr-CA	French (Canada)	0c0c:00011009
+de-DE	German (Germany)	0407:00000407
+de-CH	German (Switzerland)	0807:00000807
+es-ES	Spanish (Spain)	0c0a:0000040a
+es-MX	Spanish (Mexico)	080a:0000080a
+it-IT	Italian (Italy)	0410:00000410
+pt-BR	Portuguese (Brazil)	0416:00000416
+pt-PT	Portuguese (Portugal)	0816:00000816
+nl-NL	Dutch (Netherlands)	0413:00020409
+sv-SE	Swedish (Sweden)	041d:0000041d
+nb-NO	Norwegian Bokmål (Norway)	0414:00000414
+da-DK	Danish (Denmark)	0406:00000406
+fi-FI	Finnish (Finland)	040b:0000040b
+pl-PL	Polish (Poland)	0415:00000415
+cs-CZ	Czech (Czech Republic)	0405:00000405
+ru-RU	Russian (Russia)	0419:00000419
+uk-UA	Ukrainian (Ukraine)	0422:00000422
+tr-TR	Turkish (Turkey)	041f:0000041f
+ja-JP	Japanese (Japan)	0411:00000411
+ko-KR	Korean (Korea)	0412:00000412
+zh-CN	Chinese (Simplified, China)	0804:00000804
+zh-TW	Chinese (Traditional, Taiwan)	0404:00000404

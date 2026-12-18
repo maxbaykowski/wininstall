@@ -1,0 +1,28 @@
+#Time zones offered in wininstall's menu, separated by a tab: the Windows time zone name and the description Windows shows for it
+#Any other time zone can still be typed in, by its Windows name or its Linux name, such as Europe/Paris
+Hawaiian Standard Time	(UTC-10:00) Hawaii
+Alaskan Standard Time	(UTC-09:00) Alaska
+Pacific Standard Time	(UTC-08:00) Pacific Time (US & Canada)
+US Mountain Standard Time	(UTC-07:00) Arizona
+Mountain Standard Time	(UTC-07:00) Mountain Time (US & Canada)
+Central Standard Time	(UTC-06:00) Central Time (US & Canada)
+Central Standard Time (Mexico)	(UTC-06:00) Guadalajara, Mexico City, Monterrey
+Eastern Standard Time	(UTC-05:00) Eastern Time (US & Canada)
+Atlantic Standard Time	(UTC-04:00) Atlantic Time (Canada)
+E. South America Standard Time	(UTC-03:00) Brasilia
+Argentina Standard Time	(UTC-03:00) City of Buenos Aires
+UTC	(UTC) Coordinated Universal Time
+GMT Standard Time	(UTC+00:00) Dublin, Edinburgh, Lisbon, London
+W. Europe Standard Time	(UTC+01:00) Amsterdam, Berlin, Bern, Rome, Stockholm, Vienna
+Romance Standard Time	(UTC+01:00) Brussels, Copenhagen, Madrid, Paris
+Central European Standard Time	(UTC+01:00) Sarajevo, Skopje, Warsaw, Zagreb
+GTB Standard Time	(UTC+02:00) Athens, Bucharest
+FLE Standard Time	(UTC+02:00) Helsinki, Kyiv, Riga, Sofia, Tallinn, Vilnius
+South Africa Standard Time	(UTC+02:00) Harare, Pretoria
+Russian Standard Time	(UTC+03:00) Moscow, St. Petersburg
+Arabian Standard Time	(UTC+04:00) Abu Dhabi, Muscat
+India Standard Time	(UTC+05:30) Chennai, Kolkata, Mumbai, New Delhi
+China Standard Time	(UTC+08:00) Beijing, Chongqing, Hong Kong, Urumqi
+Tokyo Standard Time	(UTC+09:00) Osaka, Sapporo, Tokyo
+AUS Eastern Standard Time	(UTC+10:00) Canberra, Melbourne, Sydney
+New Zealand Standard Time	(UTC+12:00) Auckland, Wellington

@@ -17,7 +17,7 @@ set -o pipefail
 #The functions live in the lib folder next to this script, which is found even when the script is run through a symlink
 #lib/paths holds one install path per family of Windows versions, and only the one for the detected version is loaded
 libdir="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/lib"
-for i in common iso version disk; do
+for i in common iso version disk unattend; do
 	if ! source "$libdir/$i.sh"; then
 		echo "Error: Could not load $libdir/$i.sh" 1>&2
 		exit 1
@@ -102,6 +102,18 @@ n)
 	echo "Not installing additional drivers." 1>&2
 	;;
 esac
+#Ask whether to answer Windows' first start questions now, with an answer file
+#Windows XP's answer files are a different format, so this is only offered for Windows Vista and later for now
+if [ "$wimpath" ]; then
+	case "$(yes_no "Set Windows $majorversion up automatically? You will be prompted with the setup questions normally presented during OOBE.")" in
+	y)
+		ask_unattend
+		;;
+	n)
+		echo "Windows $majorversion will ask its setup questions during OOBE." 1>&2
+		;;
+	esac
+fi
 
 #Now we get the target disk
 disk_select
@@ -187,6 +199,10 @@ else
 	if [ "$drivers" ]; then
 		echo "Copying drivers..."
 		copy_drivers "$drivers" || echo "Error: some drivers failed to copy" 1>&2
+	fi
+	if [ "$unattend" ]; then
+		echo "Writing the answer file"
+		write_unattend
 	fi
 	set +e
 	echo "Running the Windows PE in QEMU to finish install"
