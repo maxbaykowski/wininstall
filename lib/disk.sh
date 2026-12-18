@@ -128,6 +128,14 @@ function generate_sfdisk_script_bios {
 	local last="$(($total - 1))"
 	#Now we align that value to the nearest one MiB boundary
 	local alignedend="$(align_down "$last" "$1")"
+	#Some Windows versions can't reach the whole disk, so their install path sets partitionlimit to the size in bytes they can use
+	#The partitions then end at that limit instead, like Windows XP without a service pack, which stops at 128 GiB
+	if [ "$partitionlimit" ]; then
+		local limit="$(align_down "$(size_to_sectors "$partitionlimit" "$1")" "$1")"
+		if [ "$alignedend" -gt "$limit" ]; then
+			alignedend="$limit"
+		fi
+	fi
 	local used="$(alignment_value "$1")"
 	#Print the script header
 	cat <<EOF

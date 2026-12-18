@@ -38,6 +38,21 @@ function total_sectors {
 function print_in_human_readable_format {
 	numfmt --to=si --round=nearest --suffix=B --format '%1f' "$1"
 }
+function find_file {
+	#Prints the path of a file below the folder in $1, matching each part of the path in $2 without case
+	#Windows file names aren't case sensitive, but Linux shows them in whatever case they were written in
+	local current="$1" part parts match
+	IFS=/ read -ra parts <<<"$2"
+	for part in "${parts[@]}"; do
+		[ "$part" ] || continue
+		match="$(find "$current" -mindepth 1 -maxdepth 1 -iname "$part" -print -quit 2>/dev/null)"
+		if [ -z "$match" ]; then
+			return 1
+		fi
+		current="$match"
+	done
+	echo "$current"
+}
 function is_blk {
 	if [ -z "$1" ] || ! lsblk -nroNAME -p | grep -qw "$1"; then
 		echo "Error: $1: Not a block device" 1>&2

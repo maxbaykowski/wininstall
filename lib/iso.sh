@@ -61,6 +61,17 @@ function detect_mct {
 		return 1
 	fi
 }
+function is_setup_media {
+	#Windows XP and older have no WIM image, their Setup installs Windows from the files in a platform folder instead
+	#Text mode Setup reads TXTSETUP.SIF from I386 on 32-bit discs, AMD64 on 64-bit discs, and IA64 on Itanium discs
+	local platform
+	for platform in I386 AMD64 IA64; do
+		if find_file "$tempdir/iso" "$platform/TXTSETUP.SIF" >/dev/null; then
+			return 0
+		fi
+	done
+	return 1
+}
 function contains_wim {
 	#Ensure that the ISO file contains an install.wim file
 	if [ -f "$tempdir/iso/sources/install.wim" ]; then

@@ -3,7 +3,7 @@ Microsoft's setup process, written by a Linux user who got tired of doing things
 
 # What is Wininstall?
 Wininstall is a bash script that allows you to install Windows entirely within Linux. With this script, you can:
-- Install Windows versions starting with Windows Vista, on both BIOS and UEFI based systems (UEFI is only supported on Windows 8 or later).
+- Install Windows versions starting with Windows XP, on both BIOS and UEFI based systems (UEFI is only supported on Windows 8 or later).
 - Bypass all checks for system requirements on Windows 11
 - Install Windows to portable media, such as external USB SSD and HDD drives (Windows 8 and later).
 - Have a fully functional Windows install up and running in just minutes.
@@ -18,7 +18,8 @@ Simply run `./wininstall.sh` and follow the onscreen prompts.
 | Windows 8 | Fully supported |
 | Windows 7 | Supported on BIOS firmware only |
 | Windows Vista | Supported on BIOS firmware only, with limited driver support |
-| Windows XP and earlier | Not supported |
+| Windows XP | Supported on BIOS firmware only, 32 and 64 bit, with Windows XP's own Setup finishing the install |
+| Windows Server 2003, Windows 2000 and earlier | Not supported |
 
 Please note that although Windows 7 X64 does have partial support for UEFI firmware, this script currently only supports BIOS mode installs at this time for Windows 7, as noted in the table above. If you attempt to install Windows 7 on UEFI firmware, the script will revert to installing in BIOS mode by default. You might still be able to boot the install, provided that your firmware has UEFI CSM support and that it is enabled in firmware.
 
@@ -33,11 +34,24 @@ Windows Vista predates much of the moddern tooling Microsoft introduced for perf
 - **Boot configuration:** Vista has no bcdboot, so wininstall has to replicate the BCD entries Vista's own setup would create them. This works most times, but there may be some edge cases where setup throws errors on certain hardware configurations.
 - **Boot code:** Windows Vista's `bootsect` tool can't write boot code for NT6, so we skip using `bootsect` entirely for this reason. Also for this reason, `syslinux` is required for a Windows Vista installation. Syslinux's boot code simply starts the active partition, so Windows boots normally.
 
+## Windows XP
+Windows XP has no installation image, so wininstall can't apply it the way it does for newer versions. Instead, Windows XP's own Setup installs it, in two parts:
+1. **Text mode Setup** runs in QEMU, which shows Setup's text screens right in your terminal. It needs no input, and copies Windows to the partition wininstall made. QEMU closes when it's done.
+2. **GUI mode Setup** runs on the computer itself the next time you start it from the disk. It's graphical, and asks for your region, name, product key, computer name and time zone. Screen readers don't work during this part.
+
+Things to know before installing Windows XP:
+- **Storage drivers:** Windows XP has drivers for IDE controllers, including SATA controllers set to IDE or compatibility mode in the firmware settings, but no drivers for SATA controllers in AHCI mode, RAID controllers or NVMe drives. For any controller other than IDE, wininstall asks for a folder containing a Windows XP storage driver for it, and checks the driver is for that exact controller and the right edition of Windows XP before using it. If your additional drivers already contain one, it's used without asking. Switching the controller to IDE mode avoids needing a driver at all. NVMe drives and removable media are not supported.
+- **Processors:** Windows XP chooses between its single and multiple processor versions while text mode Setup runs, and keeps that choice. Wininstall gives QEMU one or two processors to match the computer it's running on, so run wininstall on the computer Windows XP is being installed on.
+- **Installation files:** GUI mode Setup installs much of Windows from the installation files, and Windows asks for them again when adding components later. Wininstall copies them to the disk (the I386 folder, plus AMD64 on 64-bit Windows XP, about 540 MB) and leaves them there, so you never need the CD.
+- **Additional drivers:** Windows XP only looks for drivers in the exact folders it's given, not in the folders below them. Wininstall copies every folder that contains a driver to `C:\drivers\1`, `C:\drivers\2` and so on, and adds each one to the folders Windows searches.
+- **Disk size:** Windows XP without a service pack can only use the first 128 GiB of a disk, so on discs without a service pack the Windows partition ends there. Windows XP with Service Pack 1 or later, and the 64-bit edition, can use the whole disk.
+- **Detection:** Windows XP discs are recognized by their tag files and the product name in the installation files. Windows Server 2003 discs use the same tag files, but are turned down, as are Windows 2000 and older versions.
+
 ## Install.esd files (not supported)
 At this time, ISO files that contain an install.esd file, such as the ISO files generated by the Windows Media Creation Tool, are currently **not supported**. If you feed wininstall an ISO with one of these files it will be refused. You should try to use a genuine ISO file directly from Microsoft if possible. I recommend using Mass Grave's [Microsoft Software Download Listing](https://msdl.gravesoft.dev/). It allows you to download genuine Windows ISO's directly from Microsoft's servers. You can also just go to [Microsoft's official site](https://www.microsoft.com/en-us/software-download/windows11) and download the ISO from there.
 
 # Requirements
-- A Windows Vista or later ISO file, either 32 or 64 bit
+- A Windows XP or later ISO file, either 32 or 64 bit
 - A drive large enough to run Windows
 
 You also need the following programs installed on your system:
@@ -45,8 +59,9 @@ You also need the following programs installed on your system:
 - dosfstools
 - mkisofs
 - ntfs-3g
-- qemu-x86_64
-- python3 with the hivex module, such as the python3-hivex package (only needed for Windows Vista)
+- qemu-x86_64, with the curses display for Windows XP
+- cabextract (only needed for Windows XP)
+- python3 with the hivex module, such as the python3-hivex package (only needed for Windows XP and Vista)
 - sfdisk
 - syslinux (only needed for Windows Vista)
 - wimlib

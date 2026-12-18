@@ -11,6 +11,9 @@
 #path_before_apply              Runs after formatting, just before the Windows image is applied
 #path_after_apply               Runs after the Windows image is applied
 #path_after_pe                  Runs after the Windows PE finished without failing, and returns 1 if the install failed
+#
+#Windows XP has no WIM image, so its install path skips the four Windows PE hooks above and defines this one instead:
+#path_install                   Runs after formatting and installs Windows, returning 0 on success, 2 with warnings and 1 on failure
 function detect_winre {
 	#First mount the WIM image and the selected index
 	wimmount "$wimpath" "$image" "$tempdir/wim" || return 2

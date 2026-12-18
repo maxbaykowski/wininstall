@@ -46,8 +46,12 @@ if ! iso_mount; then
 	echo "Error: Could not mount ISO image" 1>&2
 	exit 1
 fi
+#Windows XP and older have no install.wim, so their discs are recognized by the files Setup uses instead
+if is_setup_media; then
+	#Only Windows XP is supported, Windows Server 2003 and older versions get the same warning as any other unsupported version
+	majorversion="$(detect_xp)"
 #Now we detect if the ISO was made with Microsoft's Media Creation Tool
-if detect_mct; then
+elif detect_mct; then
 	#Error out, because MCT sucks!
 	echo "Error: ISOs containing an install.esd file, such as those created with Microsoft's Media Creation Tool, are not supported" 1>&2
 	exit 1
@@ -56,10 +60,12 @@ elif ! contains_wim; then
 	echo "Error: ISO does not contain an install.wim file" 1>&2
 	exit 1
 fi
-#Now we need to extract the WIM XML and parse it
-extract_xml "$wimpath"
-#Next we run the get_version function to detect the Windows version we're dealing with
-majorversion=$(get_version)
+if [ "$wimpath" ]; then
+	#Now we need to extract the WIM XML and parse it
+	extract_xml "$wimpath"
+	#Next we run the get_version function to detect the Windows version we're dealing with
+	majorversion=$(get_version)
+fi
 #Check if version is supported
 if ! supported_windows_version "$majorversion"; then
 	exit 1
@@ -83,7 +89,10 @@ if [ -z "$minsize" ]; then
 	exit 1
 fi
 #Select the WIM image to be installed
-image=$(image_select)
+#Windows XP has no WIM image, as its Setup installs it from the disc
+if [ "$wimpath" ]; then
+	image=$(image_select)
+fi
 #Prompt the user whether to install drivers
 case "$(yes_no "Install additional drivers?")" in
 y)
@@ -144,42 +153,51 @@ if ! verify_partitions_$fw "$disk" &>/dev/null 2>&1; then
 	exit 1
 fi
 path_after_partition
-#Now we generate the diskpart and install scripts
-#These scripts will do the following:
-#Mount the correct partitions
-#Create BCDBoot entries
-#Register WinRE (if present)
-if ! generate_install_scripts; then
-	echo "Error: Failed to generate the Windows PE install scripts" 1>&2
-	exit 1
-fi
-format_partitions_$fw
-#The script needs to exit if any of the below commands fail
-set -e
-#Make Windows PE image
-echo "Making Windows PE ISO (required for some steps that Linux cannot do natively)"
-mkwinpeimg -s "$tempdir/scripts/logoutput.bat" -W "$tempdir/iso" -O "$tempdir/scripts" -i "$tempdir/winpe.iso"
-#Make log image
-echo "Making log image (required to see the output from Windows PE)"
-make_log_img
-path_before_apply
-#The next step is to apply the WIM file itself
-echo "Applying the Windows image"
-wimapply "$wimpath" "$image" "$datapart"
-path_after_apply
-if [ "$drivers" ]; then
-	echo "Copying drivers..."
-	copy_drivers "$drivers" || echo "Error: some drivers failed to copy" 1>&2
-fi
-set +e
-echo "Running the Windows PE in QEMU to finish install"
-run_winpe
-#Print the log to stdout which contains the WIndows command lin output
-read_log
-logresult=$?
-#Some install paths finish the install from Linux once the Windows PE is done
-if [ "$logresult" != 1 ] && ! path_after_pe; then
-	logresult=1
+#Windows XP has no image to apply, so its install path runs Windows Setup instead of the Windows PE
+if [ -z "$wimpath" ]; then
+	format_partitions_$fw
+	#Formatting turns on exiting at the first error, but path_install handles its own errors
+	set +e
+	path_install
+	logresult=$?
+else
+	#Now we generate the diskpart and install scripts
+	#These scripts will do the following:
+	#Mount the correct partitions
+	#Create BCDBoot entries
+	#Register WinRE (if present)
+	if ! generate_install_scripts; then
+		echo "Error: Failed to generate the Windows PE install scripts" 1>&2
+		exit 1
+	fi
+	format_partitions_$fw
+	#The script needs to exit if any of the below commands fail
+	set -e
+	#Make Windows PE image
+	echo "Making Windows PE ISO (required for some steps that Linux cannot do natively)"
+	mkwinpeimg -s "$tempdir/scripts/logoutput.bat" -W "$tempdir/iso" -O "$tempdir/scripts" -i "$tempdir/winpe.iso"
+	#Make log image
+	echo "Making log image (required to see the output from Windows PE)"
+	make_log_img
+	path_before_apply
+	#The next step is to apply the WIM file itself
+	echo "Applying the Windows image"
+	wimapply "$wimpath" "$image" "$datapart"
+	path_after_apply
+	if [ "$drivers" ]; then
+		echo "Copying drivers..."
+		copy_drivers "$drivers" || echo "Error: some drivers failed to copy" 1>&2
+	fi
+	set +e
+	echo "Running the Windows PE in QEMU to finish install"
+	run_winpe
+	#Print the log to stdout which contains the WIndows command lin output
+	read_log
+	logresult=$?
+	#Some install paths finish the install from Linux once the Windows PE is done
+	if [ "$logresult" != 1 ] && ! path_after_pe; then
+		logresult=1
+	fi
 fi
 case "$logresult" in
 0)
