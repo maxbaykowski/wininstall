@@ -84,23 +84,154 @@ EOF
 }
 function write_winnt_sif {
 	#Text mode Setup reads WINNT.SIF from the floppy drive, which QEMU makes from this folder
-	#It runs text mode by itself and installs to the partition wininstall made, while GUI mode is left for the user
+	#It runs text mode by itself and installs to the partition wininstall made, then copies the file to system32\$winnt$.inf for GUI mode Setup
 	#The disc's license agreement is skipped, as it can't be accepted without the answer file also automating the rest of text mode
+	#If Windows is being set up automatically, GUI mode Setup gets all of its answers too, otherwise it asks its own questions
+	local mode="GuiAttended"
+	if [ "$unattend" ]; then
+		mode="FullUnattended"
+	fi
 	mkdir -p "$tempdir/floppy"
-	sed 's/$/\r/' >"$tempdir/floppy/WINNT.SIF" <<'EOF'
+	{
+		cat <<EOF
 [Data]
 AutoPartition=1
 MsDosInitiated="0"
 UnattendedInstall="Yes"
 
 [Unattended]
-UnattendMode=GuiAttended
+UnattendMode=$mode
 OemSkipEula=Yes
 OemPreinstall=No
 TargetPath=\WINDOWS
 Repartition=No
 FileSystem=LeaveAlone
 WaitForReboot=No
+EOF
+		if [ "$unattend" ]; then
+			xp_answers
+		fi
+	} | sed 's/$/\r/' >"$tempdir/floppy/WINNT.SIF"
+}
+function xp_answers {
+	#Prints the rest of the answer file, for setting Windows XP up automatically
+	#Skipping Windows Welcome skips the screens that create accounts on first start, so the account is made at the end of Setup instead
+	#Locale IDs are written in hexadecimal, as in Windows XP's own INTL.INF, and the time zone is Windows XP's index number for it
+	#The Administrator account gets the same password as the user's account, and * means no password
+	local adminpassword="*"
+	if [ "$password" ]; then
+		adminpassword="\"$password\""
+	fi
+	cat <<EOF
+UnattendSwitch=Yes
+
+[GuiUnattended]
+AdminPassword=$adminpassword
+EncryptedAdminPassword=No
+OEMSkipRegional=1
+OEMSkipWelcome=1
+TimeZone=$(printf '%03d' "$xptimezone")
+
+[UserData]
+ProductKey="$productkey"
+FullName="$fullname"
+OrgName=""
+ComputerName=$computername
+
+[RegionalSettings]
+LanguageGroup=$(xp_language_groups)
+SystemLocale=$xplocale
+UserLocale=$xplocale
+InputLocale=$inputlocale
+
+[Identification]
+JoinWorkgroup=WORKGROUP
+
+[Networking]
+InstallDefaultComponents=Yes
+
+[SetupParams]
+UserExecute="wininstall.cmd"
+EOF
+}
+function write_xp_account_script {
+	#Writes the script GUI mode Setup runs when it finishes, which creates the user's account
+	#Windows XP's answer file can only set the Administrator account's password, and named accounts are normally made by Windows Welcome, which is skipped
+	#The script is in the Windows folder, where Setup finds it by name alone, and it deletes itself and the password Setup leaves in $winnt$.inf when done
+	#The Administrators group is named in Windows XP's language, so it's found by its security ID, S-1-5-32-544, which is the same in every language
+	#WMI isn't running yet when Setup runs the script, so the groups are read through the account database instead
+	#Each step is written to wininstall.log in the Windows folder, without the password, so a failed step can be found afterwards
+	local windows signin="False"
+	windows="$(find_file "$tempdir/windows" WINDOWS)" || return 1
+	if [ "$autologon" ]; then
+		signin="True"
+	fi
+	sed 's/$/\r/' >"$windows/wininstall.vbs" <<EOF || return 1
+On Error Resume Next
+userName = "$username"
+fullName = "$fullname"
+password = "$password"
+autoLogon = $signin
+Set shell = CreateObject("WScript.Shell")
+Set files = CreateObject("Scripting.FileSystemObject")
+Set logFile = files.OpenTextFile(shell.ExpandEnvironmentStrings("%SystemRoot%\wininstall.log"), 8, True)
+Sub Report(stepName)
+	If Err.Number = 0 Then
+		logFile.WriteLine stepName & ": done"
+	Else
+		logFile.WriteLine stepName & ": failed with error " & Hex(Err.Number) & ", " & Err.Description
+	End If
+	Err.Clear
+End Sub
+computer = CreateObject("WScript.Network").ComputerName
+group = ""
+Set groups = GetObject("WinNT://" & computer & ",computer")
+groups.Filter = Array("group")
+For Each found In groups
+	sid = found.Get("objectSid")
+	hexSid = ""
+	For i = 1 To LenB(sid)
+		hexSid = hexSid & Right("0" & Hex(AscB(MidB(sid, i, 1))), 2)
+	Next
+	If hexSid = "01020000000000052000000020020000" Then
+		group = found.Name
+	End If
+Next
+If group = "" Then
+	group = "Administrators"
+	logFile.WriteLine "Find the Administrators group: not found by its ID, using the English name"
+	Err.Clear
+Else
+	Report "Find the Administrators group by its ID, " & group
+End If
+Set user = GetObject("WinNT://" & computer & ",computer").Create("user", userName)
+user.SetPassword password
+user.FullName = fullName
+user.SetInfo
+Report "Create the account " & userName
+GetObject("WinNT://" & computer & "/" & group & ",group").Add "WinNT://" & computer & "/" & userName
+Report "Add " & userName & " to " & group
+If autoLogon Then
+	winlogon = "HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon\"
+	shell.RegWrite winlogon & "DefaultUserName", userName, "REG_SZ"
+	shell.RegWrite winlogon & "DefaultDomainName", computer, "REG_SZ"
+	shell.RegWrite winlogon & "DefaultPassword", password, "REG_SZ"
+	shell.RegWrite winlogon & "AutoAdminLogon", "1", "REG_SZ"
+	shell.RegWrite winlogon & "AutoLogonCount", 1, "REG_DWORD"
+	'Signing in automatically leaves the password in the registry, and Windows XP leaves automatic sign in turned on, so both are undone after the first sign in
+	shell.RegWrite "HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\RunOnce\wininstall1", "reg.exe delete ""HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon"" /v DefaultPassword /f", "REG_SZ"
+	shell.RegWrite "HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\RunOnce\wininstall2", "reg.exe add ""HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon"" /v AutoAdminLogon /d 0 /f", "REG_SZ"
+	Report "Sign in to " & userName & " automatically once"
+End If
+logFile.Close
+EOF
+	sed 's/$/\r/' >"$windows/wininstall.cmd" <<'EOF' || return 1
+@echo off
+cscript.exe //nologo //b "%SystemRoot%\wininstall.vbs"
+del /f /q "%SystemRoot%\wininstall.vbs"
+findstr /v /b /i /c:"AdminPassword" "%SystemRoot%\system32\$winnt$.inf" >"%SystemRoot%\winnt.tmp"
+move /y "%SystemRoot%\winnt.tmp" "%SystemRoot%\system32\$winnt$.inf" >nul
+del /f /q "%~f0"
 EOF
 }
 function run_xp_textmode {
@@ -209,6 +340,10 @@ function finish_xp_textmode {
 	fi
 	if ! setup_xp_storage; then
 		echo "Error: Failed to set up the driver for this computer's disk controller" 1>&2
+		return 1
+	fi
+	if [ "$unattend" ] && ! write_xp_account_script; then
+		echo "Error: Failed to write the script that creates your account" 1>&2
 		return 1
 	fi
 	local result=0

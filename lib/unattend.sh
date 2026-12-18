@@ -1,7 +1,8 @@
-#Setting Windows up automatically with an answer file, for Windows Vista and later
+#Setting Windows up automatically with an answer file
 #The answer file answers the questions Windows asks when it first starts, such as the time zone and the user account
-#It is written to Windows\Panther\unattend.xml after the image is applied, which is where Windows looks for one when it first starts
-#Windows XP's answer files are a different format, so this file doesn't handle Windows XP
+#For Windows Vista and later, it is written to Windows\Panther\unattend.xml after the image is applied, which is where Windows looks for one when it first starts
+#Windows XP's answer file is a different format, written by lib/paths/xp.sh from the answers asked for here
+#Windows XP also writes locales and time zones as numbers instead of names, so it has its own tables in lib/data
 #This file is sourced by wininstall.sh and isn't meant to be run on its own
 datadir="$libdir/data"
 function table_lookup {
@@ -19,6 +20,9 @@ function table_menu {
 	if [ "$option" -gt "$(grep -vc '^#' "$1")" ]; then
 		option=0
 	fi
+}
+function is_xp {
+	[ "$majorversion" = "XP" ]
 }
 function table_line {
 	#Prints column $3 of line $2 in the table $1, not counting comments
@@ -61,10 +65,64 @@ function windows_timezone {
 	if [ -z "$timezone" ]; then
 		timezone="$(table_lookup "$datadir/timezones" 2 2 "$1")"
 	fi
+	#Windows XP has a few time zones newer versions renamed or split up, such as Mexico Standard Time
+	if [ -z "$timezone" ] && is_xp; then
+		timezone="$(table_lookup "$datadir/timezones-xp" 1 1 "$1")"
+	fi
 	if [ -z "$timezone" ]; then
 		return 1
 	fi
 	echo "$timezone"
+}
+function xp_timezone {
+	#Prints the Windows XP time zone for a Windows time zone name, or returns 1 if Windows XP has nothing that covers it
+	#Newer time zones Windows XP doesn't have are listed with the Windows XP time zone that covers the same places
+	awk -F'\t' -v want="$1" '
+		!/^#/ {
+			if (tolower($1) == tolower(want)) { print $1; found = 1; exit }
+			n = split($3, names, ";")
+			for (i = 1; i <= n; i++) if (tolower(names[i]) == tolower(want)) { print $1; found = 1; exit }
+		}
+		END { if (!found) exit 1 }' "$datadir/timezones-xp"
+}
+function xp_timezone_index {
+	#Prints Windows XP's index number for one of its time zones, which is what its answer file uses
+	table_lookup "$datadir/timezones-xp" 1 2 "$1"
+}
+function xp_locale_id {
+	#Prints Windows XP's locale ID for a locale given by its name or ID, such as en-US, 409 or 00000409, or returns 1 if Windows XP doesn't have it
+	local id
+	id="$(table_lookup "$datadir/locales-xp" 2 1 "$1")"
+	if [ -z "$id" ] && [[ "$1" =~ ^[0-9A-Fa-f]{1,8}$ ]]; then
+		id="$(table_lookup "$datadir/locales-xp" 1 1 "$(printf '%08x' "$((16#$1))")")"
+	fi
+	if [ -z "$id" ]; then
+		return 1
+	fi
+	echo "$id"
+}
+function valid_xp_locale {
+	xp_locale_id "$1" >/dev/null
+}
+function xp_language_groups {
+	#Prints the language groups Windows XP needs for the region format and keyboard layout, separated by commas
+	#Language groups are the fonts and code pages for a family of languages, such as 7 for Japanese, and 1 is always installed
+	local keyboardlocale
+	keyboardlocale="$(printf '%08x' "$((16#${inputlocale%%:*}))")"
+	{
+		echo 1
+		table_lookup "$datadir/locales-xp" 1 4 "$xplocale"
+		table_lookup "$datadir/locales-xp" 1 4 "$keyboardlocale"
+	} | sed '/^$/d' | sort -nu | paste -sd,
+}
+function xp_menu_locales {
+	#Prints the lines of the region format menu's table whose locales Windows XP has
+	local tag rest
+	while IFS=$'\t' read -r tag rest; do
+		if [[ "$tag" != "#"* ]] && valid_xp_locale "$tag"; then
+			printf '%s\t%s\n' "$tag" "$rest"
+		fi
+	done <"$datadir/locales"
 }
 function linux_locale {
 	#Prints this computer's region format as a Windows locale name, such as en-US
@@ -158,6 +216,9 @@ function locale_name {
 	#Prints the English name of a Windows locale, or the locale itself if it isn't in the table
 	local name
 	name="$(table_lookup "$datadir/locales" 1 2 "$1")"
+	if [ -z "$name" ] && is_xp; then
+		name="$(table_lookup "$datadir/locales-xp" 1 3 "$(xp_locale_id "$1")")"
+	fi
 	echo "${name:-$1}"
 }
 function keyboard_name {
@@ -184,7 +245,8 @@ function ask_typed {
 }
 function valid_locale {
 	#Windows locale names are a language and a region, sometimes with a script between them, such as en-US or sr-Latn-RS
-	[[ "$1" =~ ^[a-z]{2,3}(-[A-Z][a-z]{3})?-[A-Z]{2}$ ]]
+	#A few regions are a number instead, such as en-029 for English (Caribbean)
+	[[ "$1" =~ ^[a-z]{2,3}(-[A-Z][a-z]{3})?-([A-Z]{2}|[0-9]{3})$ ]]
 }
 function valid_keyboard {
 	#InputLocale values are a 4 digit language ID and an 8 digit keyboard layout ID, both in hexadecimal
@@ -221,17 +283,30 @@ function ask_language {
 }
 function ask_locale {
 	#Asks for the region format, which sets how Windows shows dates, times, numbers and currency
-	local default
+	#Windows XP's menu leaves out the region formats it doesn't have
+	local default table="$datadir/locales"
 	default="$(linux_locale)"
+	if is_xp; then
+		table="$tempdir/localemenu"
+		xp_menu_locales >"$table"
+		if ! valid_xp_locale "$default"; then
+			default=""
+		fi
+	fi
 	if [ "$default" ] && [ "$(yes_no "Use $(locale_name "$default") for Windows' region?")" = y ]; then
 		userlocale="$default"
-		return 0
-	fi
-	table_menu "$datadir/locales" "Select Windows' region format" "Another region format"
-	if [ "$option" = 0 ]; then
-		userlocale="$(ask_typed "Please enter the name of the region format, such as hi-IN for Hindi (India)" valid_locale "That isn't a region format name. Names are a language and a region, such as en-US.")"
 	else
-		userlocale="$(table_line "$datadir/locales" "$option" 1)"
+		table_menu "$table" "Select Windows' region format" "Another region format"
+		if [ "$option" != 0 ]; then
+			userlocale="$(table_line "$table" "$option" 1)"
+		elif is_xp; then
+			userlocale="$(ask_typed "Please enter the name or locale ID of the region format, such as hi-IN or 00000439 for Hindi (India)" valid_xp_locale "Windows XP doesn't have that region format. Names are a language and a region, such as en-US.")"
+		else
+			userlocale="$(ask_typed "Please enter the name of the region format, such as hi-IN for Hindi (India)" valid_locale "That isn't a region format name. Names are a language and a region, such as en-US.")"
+		fi
+	fi
+	if is_xp; then
+		xplocale="$(xp_locale_id "$userlocale")"
 	fi
 }
 function ask_keyboard {
@@ -240,7 +315,9 @@ function ask_keyboard {
 	if linux="$(linux_keyboard)"; then
 		default="$(windows_keyboard "$linux")"
 	fi
-	if [ -z "$default" ]; then
+	if [ -z "$default" ] && is_xp; then
+		default="$(table_lookup "$datadir/locales-xp" 1 5 "$xplocale")"
+	elif [ -z "$default" ]; then
 		default="$(table_lookup "$datadir/locales" 1 3 "$userlocale")"
 	fi
 	if [ "$default" ] && [ "$(yes_no "Use the $(keyboard_name "$default") keyboard layout?")" = y ]; then
@@ -255,18 +332,34 @@ function ask_keyboard {
 	fi
 }
 function ask_timezone {
+	#Windows XP's time zone is the one of its own that covers the same places, as it's missing many newer ones
 	local default=""
 	default="$(windows_timezone "$(linux_timezone)")"
+	if is_xp && [ "$default" ]; then
+		default="$(xp_timezone "$default")"
+	fi
 	if [ "$default" ] && [ "$(yes_no "Use $default for Windows' time zone?")" = y ]; then
 		timezone="$default"
-		return 0
-	fi
-	table_menu "$datadir/timezone-menu" "Select Windows' time zone" "Another time zone"
-	if [ "$option" = 0 ]; then
-		timezone="$(windows_timezone "$(ask_typed "Please enter the time zone's Windows name or Linux name, such as Romance Standard Time or Europe/Paris" valid_timezone "Time zone not found.")")"
 	else
-		timezone="$(table_line "$datadir/timezone-menu" "$option" 1)"
+		table_menu "$datadir/timezone-menu" "Select Windows' time zone" "Another time zone"
+		if [ "$option" != 0 ]; then
+			timezone="$(table_line "$datadir/timezone-menu" "$option" 1)"
+		elif is_xp; then
+			timezone="$(windows_timezone "$(ask_typed "Please enter the time zone's Windows name or Linux name, such as Romance Standard Time or Europe/Paris" valid_xp_timezone "Time zone not found, or Windows XP doesn't have it.")")"
+		else
+			timezone="$(windows_timezone "$(ask_typed "Please enter the time zone's Windows name or Linux name, such as Romance Standard Time or Europe/Paris" valid_timezone "Time zone not found.")")"
+		fi
+		if is_xp; then
+			timezone="$(xp_timezone "$timezone")"
+		fi
 	fi
+	if is_xp; then
+		xptimezone="$(xp_timezone_index "$timezone")"
+	fi
+}
+function valid_xp_timezone {
+	local timezone
+	timezone="$(windows_timezone "$1")" && xp_timezone "$timezone" >/dev/null
 }
 function ask_computer_name {
 	local default
@@ -317,6 +410,10 @@ function ask_product_key {
 	#Asks for a product key, using the edition's default key if none is given, so Windows doesn't ask for one when it starts
 	#Windows 10 and 11 don't ask for a key when they start, and activate by themselves if the computer has a digital license, so they need no default key
 	local default="" empty
+	if is_xp; then
+		ask_xp_product_key
+		return 0
+	fi
 	if [ "$majorversion" != 10 ] && [ "$majorversion" != 11 ]; then
 		default="$(default_product_key)"
 	fi
@@ -333,15 +430,41 @@ function ask_product_key {
 		productkey="$default"
 	fi
 }
+function ask_xp_product_key {
+	#Windows XP has no default keys, and without a key its Setup stops to ask for one on a screen screen readers can't read, so a key is required
+	while true; do
+		echo "Please enter your Windows XP product key" 1>&2
+		read -er productkey
+		clear 1>&2
+		sleep 0.2
+		if [ -z "$productkey" ]; then
+			echo "Error: The product key cannot be left blank" 1>&2
+		elif ! valid_product_key "$productkey"; then
+			echo "Error: That isn't a product key. Product keys are 5 groups of 5 letters and numbers, separated by hyphens." 1>&2
+		else
+			productkey="${productkey^^}"
+			return 0
+		fi
+	done
+}
+function valid_xp_text {
+	#Windows XP's answer file is a plain text file, which can't hold double quotes or letters outside of plain English ones
+	#Empty text is accepted, as passwords can be empty
+	#Ranges like a-z follow the language Linux is set to, so the check is done byte by byte instead
+	[[ "$1" != *\"* ]] && ! LC_ALL=C grep -q '[^ -~]' <<<"$1"
+}
 function valid_user_name {
 	#Windows user names are up to 20 characters, and can't use the characters below, end with a period, or be only periods and spaces
 	#Accounts Windows already has can't be created again, and an account can't share the computer's name
 	local name="${1,,}"
+	if is_xp && ! valid_xp_text "$1"; then
+		return 1
+	fi
 	if [ -z "$1" ] || [ "${#1}" -gt 20 ] || [[ "$1" =~ [\"/\\\[\]:\;\|=,+*?\<\>@[:cntrl:]] ]] || [[ "$1" == *. ]] || [[ "$1" =~ ^[\ .]+$ ]]; then
 		return 1
 	fi
 	case "$name" in
-	administrator | guest | defaultaccount | wdagutilityaccount | defaultuser0 | "${computername,,}")
+	administrator | guest | defaultaccount | wdagutilityaccount | defaultuser0 | helpassistant | support_388945a0 | "${computername,,}")
 		return 1
 		;;
 	esac
@@ -349,10 +472,16 @@ function valid_user_name {
 function ask_account {
 	#Asks for the administrator account Windows creates
 	username="$(ask_typed "Please enter a username" valid_user_name "Usernames can be up to 20 characters, can't contain \" / \\ [ ] : ; | = , + * ? < > or @, and can't be Administrator, Guest or the computer's name.")"
-	echo "Please enter your full name. Press enter to use $username" 1>&2
-	read -er fullname
-	clear 1>&2
-	sleep 0.2
+	while true; do
+		echo "Please enter your full name. Press enter to use $username" 1>&2
+		read -er fullname
+		clear 1>&2
+		sleep 0.2
+		if ! is_xp || valid_xp_text "$fullname"; then
+			break
+		fi
+		echo "Error: Windows XP's full name can only use plain English letters, numbers and symbols, and can't contain double quotes." 1>&2
+	done
 	if [ -z "$fullname" ]; then
 		fullname="$username"
 	fi
@@ -366,10 +495,13 @@ function ask_account {
 		read -rs again
 		clear 1>&2
 		sleep 0.2
-		if [ "$password" = "$again" ]; then
+		if [ "$password" != "$again" ]; then
+			echo "Error: Passwords do not match. Try again." 1>&2
+		elif is_xp && ! valid_xp_text "$password"; then
+			echo "Error: Windows XP's password can only use plain English letters, numbers and symbols, and can't contain double quotes." 1>&2
+		else
 			break
 		fi
-		echo "Error: Passwords do not match. Try again." 1>&2
 	done
 	if [ "$(yes_no "Sign in to $username automatically the first time Windows starts?")" = y ]; then
 		autologon=1
@@ -388,10 +520,15 @@ function windows_8_or_later {
 function ask_unattend {
 	#Asks every question in the answer file, and sets unattend=1 when done
 	#Windows 11 and 10 get extra questions for turning off the defaults Microsoft pushes in them
-	check_reqs "base64" "iconv"
-	unattendarch="$(unattend_arch)" || exit 1
+	#Windows XP's language is fixed by its disc, so only newer versions are asked for one
+	if ! is_xp; then
+		check_reqs "base64" "iconv"
+		unattendarch="$(unattend_arch)" || exit 1
+	fi
 	ask_locale
-	ask_language
+	if ! is_xp; then
+		ask_language
+	fi
 	ask_keyboard
 	ask_timezone
 	ask_computer_name

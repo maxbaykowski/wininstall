@@ -103,17 +103,15 @@ n)
 	;;
 esac
 #Ask whether to answer Windows' first start questions now, with an answer file
-#Windows XP's answer files are a different format, so this is only offered for Windows Vista and later for now
-if [ "$wimpath" ]; then
-	case "$(yes_no "Set Windows $majorversion up automatically? You will be prompted with the setup questions normally presented during OOBE.")" in
-	y)
-		ask_unattend
-		;;
-	n)
-		echo "Windows $majorversion will ask its setup questions during OOBE." 1>&2
-		;;
-	esac
-fi
+#Windows Vista and later get unattend.xml, written after the image is applied, and Windows XP's answers go in the WINNT.SIF its install path writes
+case "$(yes_no "Set Windows $majorversion up automatically? You will be prompted with the setup questions normally presented during OOBE.")" in
+y)
+	ask_unattend
+	;;
+n)
+	echo "Windows $majorversion will ask its setup questions during OOBE." 1>&2
+	;;
+esac
 
 #Now we get the target disk
 disk_select
