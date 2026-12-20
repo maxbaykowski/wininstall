@@ -234,6 +234,95 @@ move /y "%SystemRoot%\winnt.tmp" "%SystemRoot%\system32\$winnt$.inf" >nul
 del /f /q "%~f0"
 EOF
 }
+function run_over_ssh {
+	#Returns 0 if wininstall was started from an SSH session, where whoever runs it may not be at the computer
+	#sudo clears SSH's variables by default, so if they're gone, the processes that started wininstall are checked for the SSH server
+	#Newer versions of OpenSSH run each session in a process named sshd-session instead of sshd
+	if [ "$SSH_CONNECTION" ] || [ "$SSH_CLIENT" ] || [ "$SSH_TTY" ]; then
+		return 0
+	fi
+	#The parent's process ID is the second field after the name in /proc/PID/stat, and the name, in parentheses, can contain spaces
+	local pid="$PPID" stat name
+	while [ "$pid" -gt 1 ] 2>/dev/null; do
+		stat="$(cat "/proc/$pid/stat" 2>/dev/null)" || return 1
+		name="${stat#*(}"
+		name="${name%)*}"
+		if [[ "$name" == sshd* ]]; then
+			return 0
+		fi
+		stat="${stat##*) }"
+		stat="${stat#* }"
+		pid="${stat%% *}"
+	done
+	return 1
+}
+function extract_xp_music {
+	#32-bit Windows XP discs have the music GUI mode Setup plays, title.wma, compressed in a cab named TITLE.WM_
+	#It's kept in the temp folder for run_xp_textmode, and nothing is said if it can't be found or extracted
+	#It's meant for someone sitting at the computer, so it's skipped over SSH
+	[ "$xpplatform" = "I386" ] || return 1
+	run_over_ssh && return 1
+	local cab sevenzip
+	cab="$(find_file "$tempdir/iso" I386/TITLE.WM_)" || return 1
+	mkdir -p "$tempdir/music" || return 1
+	if type cabextract &>/dev/null; then
+		cabextract -q -F title.wma -d "$tempdir/music" "$cab" &>/dev/null
+	else
+		for sevenzip in 7z 7za 7zz; do
+			if type "$sevenzip" &>/dev/null; then
+				"$sevenzip" e -y -ssc- -o"$tempdir/music" "$cab" title.wma &>/dev/null
+				break
+			fi
+		done
+	fi
+	xpmusic="$(find "$tempdir/music" -maxdepth 1 -type f -iname title.wma -print -quit)"
+	[ "$xpmusic" ] || return 1
+	#The player may run as another user, and the temp folder above it still keeps everyone else out
+	chmod a+r "$xpmusic" &>/dev/null
+}
+function play_xp_music {
+	#Plays title.wma on the default audio device while Setup runs, without holding the script up or printing anything
+	#The temp folder is only readable by root, so the player reads the file through its standard input, which root opens
+	#When run through sudo, the music plays as the user who ran sudo, as their PipeWire or PulseAudio server is the one that can reach the speakers
+	#setsid keeps the player away from the terminal QEMU draws on, and makes it the leader of a process group that cleanup kills when the script exits
+	[ "$xpmusic" ] || return 1
+	local player run=() vars=() uid="$(id -u)" device="default"
+	if [ "$SUDO_USER" ] && [ "$SUDO_USER" != root ] && id -u "$SUDO_USER" &>/dev/null; then
+		uid="$(id -u "$SUDO_USER")"
+		vars=(HOME="$(getent passwd "$SUDO_USER" | cut -d: -f6)" USER="$SUDO_USER")
+	fi
+	local runtime="/run/user/$uid"
+	if [ "$uid" = "$(id -u)" ] && [ "$XDG_RUNTIME_DIR" ]; then
+		runtime="$XDG_RUNTIME_DIR"
+	fi
+	vars+=(XDG_RUNTIME_DIR="$runtime")
+	#Some distributions point ALSA's default device at PipeWire or PulseAudio, which plays nothing when neither is running
+	#So without one of their sockets, the music goes straight to dmix, which shares the sound card with anything else playing, like a screen reader
+	if [ ! -S "$runtime/pipewire-0" ] && [ ! -S "$runtime/pulse/native" ]; then
+		device="plug:dmix"
+		#ffplay plays through SDL, which SDL 2 and SDL 3 tell to use ALSA under different names, and both read the ALSA device from AUDIODEV
+		vars+=(SDL_AUDIODRIVER=alsa SDL_AUDIO_DRIVER=alsa AUDIODEV="$device")
+	fi
+	if type ffplay &>/dev/null; then
+		player=(ffplay -nodisp -loglevel quiet -loop 0 -i /dev/stdin)
+	elif type ffmpeg &>/dev/null; then
+		player=(ffmpeg -nostdin -loglevel quiet -stream_loop -1 -i /dev/stdin -f alsa "$device")
+	else
+		return 1
+	fi
+	#setpriv becomes the player instead of staying behind as its parent like sudo does, so it's used when it's there
+	if [ "$uid" != "$(id -u)" ]; then
+		if type setpriv &>/dev/null; then
+			run=(setpriv --reuid="$uid" --regid="$(id -g "$SUDO_USER")" --init-groups)
+		else
+			run=(sudo -n -u "$SUDO_USER" --)
+		fi
+	fi
+	setsid "${run[@]}" env "${vars[@]}" "${player[@]}" <"$xpmusic" &>/dev/null &
+	xpmusicpid=$!
+	#Some versions of bash print a line when a background job is killed, so the player is taken off bash's list of jobs
+	disown "$xpmusicpid" &>/dev/null
+}
 function run_xp_textmode {
 	#Boots the Windows XP disc in QEMU with the target disk and the answer file attached
 	#QEMU's curses display shows Setup's text screens in the terminal, and QEMU closes when Setup restarts the computer
@@ -250,6 +339,7 @@ function run_xp_textmode {
 	fi
 	echo "Running Windows XP Setup in QEMU. Setup will run in unattended mode. Please wait for Setup to complete."
 	sleep 3
+	play_xp_music
 	#Commas in QEMU's options have to be doubled
 	#The curses display needs the terminal itself, so it still works if wininstall's output is sent to a file
 	qemu-system-x86_64 -machine pc,accel=kvm:tcg "${accel[@]}" -smp "$cpus" -m 1024 -nic none -boot order=d,menu=off -drive file="${iso//,/,,}",if=ide,media=cdrom,readonly=on -drive file="$disk",if=ide,format=raw -drive if=floppy,format=raw,readonly=on,file="fat:floppy:$tempdir/floppy" -display curses -no-reboot </dev/tty >/dev/tty
@@ -386,6 +476,7 @@ function path_prepare {
 		echo "Error: ISO does not contain $xpplatform/TXTSETUP.SIF, which is required for Windows XP" 1>&2
 		exit 1
 	fi
+	extract_xp_music
 }
 function path_check_disk {
 	#Windows XP can't use removable media or NVMe drives

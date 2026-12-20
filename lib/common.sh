@@ -208,6 +208,10 @@ function check_reqs {
 	fi
 }
 function cleanup {
+	if [ "$xpmusicpid" ]; then
+		#The player is killed outright, as ffmpeg can take a while to stop when asked to
+		kill -KILL -- "-$xpmusicpid" &>/dev/null
+	fi
 	if [ "$logloop" ]; then
 		losetup -d "$logloop"
 	fi
