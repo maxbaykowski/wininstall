@@ -308,10 +308,24 @@ function play_xp_music {
 	#Some versions of bash print a line when a background job is killed, so the player is taken off bash's list of jobs
 	disown "$xpmusicpid" &>/dev/null
 }
+function xp_textmode_memory {
+	#Prints how many MiB of memory QEMU gives text mode Setup, which is half of the memory Linux has available, from 128 to 512 MiB
+	#Text mode only copies files, and Windows doesn't keep the amount it saw, so GUI mode Setup and Windows still use all of this computer's memory
+	#Older computers may have little memory to spare, and giving QEMU more would only fill Windows' file cache and push Linux into swap
+	local available
+	available="$(awk '$1 == "MemAvailable:" {print int($2 / 1024 / 2)}' /proc/meminfo)"
+	if ! [[ "$available" =~ ^[0-9]+$ ]] || [ "$available" -lt 128 ]; then
+		available=128
+	elif [ "$available" -gt 512 ]; then
+		available=512
+	fi
+	echo "$available"
+}
 function run_xp_textmode {
 	#Boots the Windows XP disc in QEMU with the target disk and the answer file attached
 	#QEMU's curses display shows Setup's text screens in the terminal, and QEMU closes when Setup restarts the computer
-	local accel=() cpus=1
+	local accel=() cpus=1 memory
+	memory="$(xp_textmode_memory)"
 	if [ -e "/dev/kvm" ]; then
 		accel=(-cpu host)
 	else
@@ -327,7 +341,7 @@ function run_xp_textmode {
 	play_xp_music
 	#Commas in QEMU's options have to be doubled
 	#The curses display needs the terminal itself, so it still works if wininstall's output is sent to a file
-	qemu-system-x86_64 -machine pc,accel=kvm:tcg "${accel[@]}" -smp "$cpus" -m 1024 -nic none -boot order=d,menu=off -drive file="${iso//,/,,}",if=ide,media=cdrom,readonly=on -drive file="$disk",if=ide,format=raw -drive if=floppy,format=raw,readonly=on,file="fat:floppy:$tempdir/floppy" -display curses -no-reboot </dev/tty >/dev/tty
+	qemu-system-x86_64 -machine pc,accel=kvm:tcg "${accel[@]}" -smp "$cpus" -m "$memory" -nic none -boot order=d,menu=off -drive file="${iso//,/,,}",if=ide,media=cdrom,readonly=on -drive file="$disk",if=ide,format=raw -drive if=floppy,format=raw,readonly=on,file="fat:floppy:$tempdir/floppy" -display curses -no-reboot </dev/tty >/dev/tty
 	local result=$?
 	clear >/dev/tty
 	return "$result"
