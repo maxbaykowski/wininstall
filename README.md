@@ -78,6 +78,7 @@ You also need the following programs installed on your system:
 - sfdisk
 - syslinux (only needed for Windows Vista)
 - wimlib
+- zenity (optional; on a desktop, it lets you choose the ISO in a file selection dialog instead of typing its path)
 
 # AI disclosure notice
 

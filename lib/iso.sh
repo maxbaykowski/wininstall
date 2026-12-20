@@ -10,14 +10,57 @@ function file_is_iso {
 		return 1
 	fi
 }
+function desktop_variables {
+	#Sets the array desktopvars to the variables a program needs to open a window on the desktop wininstall was started from, and returns 1 if there's no desktop
+	#sudo clears most of them, so they're read from the first process above wininstall that has them, such as sudo itself, the shell or the terminal window
+	#Root can read the variables every process started with in /proc/PID/environ
+	local pid variable found display
+	desktopvars=()
+	for pid in $(parent_processes); do
+		found=()
+		display=""
+		while IFS= read -r -d '' variable; do
+			case "$variable" in
+			DISPLAY=?* | WAYLAND_DISPLAY=?*)
+				found+=("$variable")
+				display=1
+				;;
+			XAUTHORITY=* | XDG_RUNTIME_DIR=* | DBUS_SESSION_BUS_ADDRESS=* | XDG_SESSION_TYPE=* | XDG_CURRENT_DESKTOP=* | LANG=* | LC_*=*)
+				found+=("$variable")
+				;;
+			esac
+		done 2>/dev/null <"/proc/$pid/environ"
+		if [ "$display" ]; then
+			desktopvars=("${found[@]}")
+			return 0
+		fi
+	done
+	return 1
+}
+function iso_dialog {
+	#Prints the path of the ISO chosen in zenity's file selection dialog, and returns 1 if zenity or a desktop isn't there, or the dialog was closed without choosing one
+	#zenity runs as the user who ran wininstall through sudo, as their desktop only lets them open windows on it
+	local usercommand desktopvars
+	type zenity &>/dev/null || return 1
+	desktop_variables || return 1
+	set_user_command
+	"${usercommand[@]}" "${desktopvars[@]}" zenity --file-selection --title="Select the Windows ISO to install" --file-filter="ISO images | *.iso *.ISO" --file-filter="All files | *" </dev/null 2>/dev/null
+}
 function iso_select {
+	#On a desktop with zenity, the ISO is chosen in a file selection dialog, and otherwise, or if the dialog is closed, its path is typed in
+	local dialog=1
 	while [ -z "$iso" ]; do
-		#Prompt the user for the ISO file path
-		echo "Please enter the path of the ISO file to install" 1>&2
-		read -e iso
-		clear 1>&2
-		sleep 0.2
-							#Checks
+		if [ "$dialog" ] && iso="$(iso_dialog)" && [ "$iso" ]; then
+			:
+		else
+			unset dialog
+			#Prompt the user for the ISO file path
+			echo "Please enter the path of the ISO file to install" 1>&2
+			read -e iso
+			clear 1>&2
+			sleep 0.2
+		fi
+		#Checks
 		if [ -z "$iso" ]; then
 			#User didn't input anything
 			echo "Error: you didn't input anything. Try again." 1>&2

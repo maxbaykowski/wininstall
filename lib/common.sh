@@ -187,6 +187,40 @@ function root_check {
 		exit
 	fi
 }
+function parent_processes {
+	#Prints the process ID of every process above wininstall, starting with the one that ran it
+	#The parent's process ID is the second field after the name in /proc/PID/stat, and the name, in parentheses, can contain spaces
+	local pid="$PPID" stat
+	while [ "$pid" -gt 1 ] 2>/dev/null; do
+		echo "$pid"
+		stat="$(cat "/proc/$pid/stat" 2>/dev/null)" || return 0
+		stat="${stat##*) }"
+		stat="${stat#* }"
+		pid="${stat%% *}"
+	done
+}
+function invoking_user {
+	#Prints the name of the user who ran wininstall through sudo, and returns 1 if wininstall wasn't run through sudo or root ran it
+	if [ -z "$SUDO_USER" ] || [ "$SUDO_USER" = root ] || ! id -u "$SUDO_USER" &>/dev/null; then
+		return 1
+	fi
+	echo "$SUDO_USER"
+}
+function set_user_command {
+	#Sets the array usercommand to a command that runs a program as the user who ran wininstall through sudo, with that user's HOME and USER
+	#Programs that talk to the user's desktop or sound server have to run as that user, as those only let their own user in
+	#It ends with env, so variables can follow it, and it's just env when wininstall wasn't run through sudo
+	#setpriv becomes the program instead of staying behind as its parent like sudo does, so it's used when it's there
+	local user
+	usercommand=(env)
+	user="$(invoking_user)" || return 0
+	if type setpriv &>/dev/null; then
+		usercommand=(setpriv --reuid="$(id -u "$user")" --regid="$(id -g "$user")" --init-groups env)
+	else
+		usercommand=(sudo -n -u "$user" -- env)
+	fi
+	usercommand+=(HOME="$(getent passwd "$user" | cut -d: -f6)" USER="$user" LOGNAME="$user")
+}
 function check_reqs {
 	if [ -z "$1" ]; then
 		#No array was specified

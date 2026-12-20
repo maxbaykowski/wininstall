@@ -241,18 +241,11 @@ function run_over_ssh {
 	if [ "$SSH_CONNECTION" ] || [ "$SSH_CLIENT" ] || [ "$SSH_TTY" ]; then
 		return 0
 	fi
-	#The parent's process ID is the second field after the name in /proc/PID/stat, and the name, in parentheses, can contain spaces
-	local pid="$PPID" stat name
-	while [ "$pid" -gt 1 ] 2>/dev/null; do
-		stat="$(cat "/proc/$pid/stat" 2>/dev/null)" || return 1
-		name="${stat#*(}"
-		name="${name%)*}"
-		if [[ "$name" == sshd* ]]; then
+	local pid
+	for pid in $(parent_processes); do
+		if [[ "$(cat "/proc/$pid/comm" 2>/dev/null)" == sshd* ]]; then
 			return 0
 		fi
-		stat="${stat##*) }"
-		stat="${stat#* }"
-		pid="${stat%% *}"
 	done
 	return 1
 }
@@ -286,10 +279,9 @@ function play_xp_music {
 	#When run through sudo, the music plays as the user who ran sudo, as their PipeWire or PulseAudio server is the one that can reach the speakers
 	#setsid keeps the player away from the terminal QEMU draws on, and makes it the leader of a process group that cleanup kills when the script exits
 	[ "$xpmusic" ] || return 1
-	local player run=() vars=() uid="$(id -u)" device="default"
-	if [ "$SUDO_USER" ] && [ "$SUDO_USER" != root ] && id -u "$SUDO_USER" &>/dev/null; then
-		uid="$(id -u "$SUDO_USER")"
-		vars=(HOME="$(getent passwd "$SUDO_USER" | cut -d: -f6)" USER="$SUDO_USER")
+	local player vars=() user uid="$(id -u)" device="default" usercommand
+	if user="$(invoking_user)"; then
+		uid="$(id -u "$user")"
 	fi
 	local runtime="/run/user/$uid"
 	if [ "$uid" = "$(id -u)" ] && [ "$XDG_RUNTIME_DIR" ]; then
@@ -310,15 +302,8 @@ function play_xp_music {
 	else
 		return 1
 	fi
-	#setpriv becomes the player instead of staying behind as its parent like sudo does, so it's used when it's there
-	if [ "$uid" != "$(id -u)" ]; then
-		if type setpriv &>/dev/null; then
-			run=(setpriv --reuid="$uid" --regid="$(id -g "$SUDO_USER")" --init-groups)
-		else
-			run=(sudo -n -u "$SUDO_USER" --)
-		fi
-	fi
-	setsid "${run[@]}" env "${vars[@]}" "${player[@]}" <"$xpmusic" &>/dev/null &
+	set_user_command
+	setsid "${usercommand[@]}" "${vars[@]}" "${player[@]}" <"$xpmusic" &>/dev/null &
 	xpmusicpid=$!
 	#Some versions of bash print a line when a background job is killed, so the player is taken off bash's list of jobs
 	disown "$xpmusicpid" &>/dev/null
