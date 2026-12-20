@@ -7,10 +7,14 @@ Wininstall is a bash script that allows you to install Windows entirely within L
 - Bypass all checks for system requirements on Windows 11
 - Install Windows to portable media, such as external USB SSD and HDD drives (Windows 8 and later).
 - Have a fully functional Windows install up and running in just minutes.
-- Set Windows up automatically, answering its first start questions ahead of time, and skip Windows 11's Microsoft account and internet requirements.
+- Set up Windows automatically, answering its first start questions before install instead of during Windows Setup. This also allows users to skip Windows 11's forced Microsoft account and internet requirements.
+
 # How to use
+
 Simply run `./wininstall.sh` and follow the onscreen prompts.
+
 # Supported Windows versions
+
 | Version | Supported |
 | ----- | ----- |
 | Windows 11 | Fully supported |
@@ -20,9 +24,9 @@ Simply run `./wininstall.sh` and follow the onscreen prompts.
 | Windows 7 | Supported on BIOS firmware only |
 | Windows Vista | Supported on BIOS firmware only, with limited driver support |
 | Windows XP | Supported on BIOS firmware only, 32 and 64 bit, with Windows XP's own Setup finishing the install |
-| Windows Server 2003, Windows 2000 and earlier | Not supported |
+| Windows Server versions, Windows 2000 and earlier | Not supported |
 
-Please note that although Windows 7 X64 does have partial support for UEFI firmware, this script currently only supports BIOS mode installs at this time for Windows 7, as noted in the table above. If you attempt to install Windows 7 on UEFI firmware, the script will revert to installing in BIOS mode by default. You might still be able to boot the install, provided that your firmware has UEFI CSM support and that it is enabled in firmware.
+Please note that although Windows Vista and Windows 7 X64 do have partial support for UEFI firmware, this script currently only supports BIOS mode installs at this time, as noted in the table above. If you attempt to install Windows 7 on UEFI firmware, the script will revert to installing in BIOS mode by default. You might still be able to boot the install, provided that your firmware has UEFI CSM support and that it is enabled in firmware.
 
 ## Limitations for machines without hardware virtualization
 
@@ -36,34 +40,24 @@ Windows Vista predates much of the moddern tooling Microsoft introduced for perf
 - **Boot code:** Windows Vista's `bootsect` tool can't write boot code for NT6, so we skip using `bootsect` entirely for this reason. Also for this reason, `syslinux` is required for a Windows Vista installation. Syslinux's boot code simply starts the active partition, so Windows boots normally.
 
 ## Windows XP
-Windows XP has no installation image, so wininstall can't apply it the way it does for newer versions. Instead, Windows XP's own Setup installs it, in two parts:
-1. **Text mode Setup** runs in QEMU, which shows Setup's text screens right in your terminal. It needs no input, and copies Windows to the partition wininstall made. QEMU closes when it's done.
-2. **GUI mode Setup** runs on the computer itself the next time you start it from the disk. It's graphical, and asks for your region, name, product key, computer name and time zone. Screen readers don't work during this part, unless you choose to set Windows up automatically, in which case it needs no input at all.
+With Windows XP, there's no Install.WIM file. Windows XP's setup is done in two stages. The first stage is to boot the XP CD and copy the installation files to the internal disk, then reboot from the internal disk and continue the installation.
 
-Things to know before installing Windows XP:
-- **Storage drivers:** Windows XP has drivers for IDE controllers, including SATA controllers set to IDE or compatibility mode in the firmware settings, but no drivers for SATA controllers in AHCI mode, RAID controllers or NVMe drives. For any controller other than IDE, wininstall asks for a folder containing a Windows XP storage driver for it, and checks the driver is for that exact controller and the right edition of Windows XP before using it. If your additional drivers already contain one, it's used without asking. Switching the controller to IDE mode avoids needing a driver at all. NVMe drives and removable media are not supported.
-- **Processors:** Windows XP chooses between its single and multiple processor versions while text mode Setup runs, and keeps that choice. Wininstall gives QEMU one or two processors to match the computer it's running on, so run wininstall on the computer Windows XP is being installed on.
-- **Installation files:** GUI mode Setup installs much of Windows from the installation files, and Windows asks for them again when adding components later. Wininstall copies them to the disk (the I386 folder, plus AMD64 on 64-bit Windows XP, about 540 MB) and leaves them there, so you never need the CD.
-- **Additional drivers:** Windows XP only looks for drivers in the exact folders it's given, not in the folders below them. Wininstall copies every folder that contains a driver to `C:\drivers\1`, `C:\drivers\2` and so on, and adds each one to the folders Windows searches.
-- **Disk size:** Windows XP without a service pack can only use the first 128 GiB of a disk, so on discs without a service pack the Windows partition ends there. Windows XP with Service Pack 1 or later, and the 64-bit edition, can use the whole disk.
-- **Detection:** Windows XP discs are recognized by their tag files and the product name in the installation files. Windows Server 2003 discs use the same tag files, but are turned down, as are Windows 2000 and older versions.
+### Things to know before installing Windows XP:
+
+- **Storage drivers:** Windows XP only has built-in drivers for IDE controllers. SATA controlers became standard in the mid to late 2,000s on most PC's. If you try installing a Windows XP ISO on a disk with any controller other than IDE you'll be asked to provide a storage driver for that disk. NVME controllers are not supported at all.
+- **Disk size:** There is a nasty flaw with Windows XP RTM Edition where it can't handle disks larger than 128 Gi (137 GB). When it tries to write past this mark, it wraps around to the beginning of the disk, destroying the file system. If you feed an RTM ISO to wininstall and try to install it to a disk of over 128 GiB the partition will be truncated to what XP RTM allows. If you have a disk larger than 128 GiB and want to use its full capasity, you should try to find an ISO of at least Windows XP SP1, where this issue was fixed.
 
 ## Setting Windows up automatically
-Wininstall can answer the questions Windows asks when it first starts, so Windows goes straight to the desktop. If you choose to, wininstall asks for:
-- **Region format, keyboard layout, time zone and computer name:** each one defaults to what the Linux system you're running wininstall from uses, so you can usually just press y. If you'd like something else, a menu of the common choices is shown, and anything not in the menu can be typed in.
+
+Wininstall can can create an unattend file, so Windows goes straight to the desktop once it's intsalled. If you choose this option during installation, wininstall asks for:
+- **Region format, keyboard layout, time zone and computer name:** each one defaults to the same options selected in your Linux system. If you'd like something else, a menu of the common choices is shown, and anything not in the menu can be typed in.
 - **Display language:** only asked when the Windows image contains more than one language.
-- **Product key:** optional. If you don't enter one, Windows Vista, 7, 8 and 8.1 are given the default key for their edition, which installs Windows without activating it, so Windows doesn't stop to ask for one. You can activate Windows with your own key later. Windows 10 and 11 don't ask for a key when they start, and activate by themselves if your computer has a digital license. Windows Vista Starter has no default key, so Windows asks for one when it starts. Windows XP has no default keys, so it requires one.
-- **Your account:** a user name, full name and password, and whether to sign in automatically the first time Windows starts. The account is an administrator, the way it would be if Windows asked you.
-- **Windows 11:** whether to skip Windows 11's requirement to sign in with a Microsoft account and be connected to the internet. If you say no, Windows asks for your Microsoft account itself when it starts.
-- **Windows 10 and 11:** whether to disable telemetry. This turns off the privacy settings Windows turns on by default, sets diagnostic data to the lowest level the edition allows (Home and Pro can't turn it off completely), turns off the service that sends it, and turns off the advertising ID.
+- **Product key:** optional on Windows Vista and later; required on Windows XP.
+- **User account information:** a user name, full name and password, and whether to sign in automatically the first time Windows starts. The account is an administrator, the same as if you set it up in Windows itself.
+- **Windows 11:** whether to skip Windows 11's requirement to sign in with a Microsoft account and be connected to the internet. If you say no, Windows asks for your Microsoft account itself when it starts. Please do not bow down to the evil empire, skip the Microsoft account.
+- **Windows 10 and 11:** whether to disable telemetry. This turns off the privacy settings Windows turns on by default, sets diagnostic data to the lowest level the edition allows (Home and Pro can't turn it off completely), turns off the service that sends it, and turns off the advertising ID. Turn all this off, Redmond doesn't need your data.
 
-For Windows Vista and later, the answers are written to `Windows\Panther\unattend.xml`, which Windows reads when it first starts. The file holds your password, which answer files only lightly encode, so Windows deletes the file the first time you sign in. Windows Vista and 7 are given Windows' recommended update settings.
-
-Windows XP is set up the same way, with a few differences:
-- **Answer file:** the answers go in the `WINNT.SIF` answer file text mode Setup already reads, and GUI mode Setup then runs without stopping. Windows XP's own first start screens, Windows Welcome, are skipped.
-- **Region formats and time zones:** Windows XP writes these as numbers, so wininstall has its own tables for them, made from the files on Windows XP's disc. Any of the 171 region formats Windows XP has can be typed in by name, such as `hi-IN`, or by locale ID, such as `00000439`, and the fonts each one needs are installed with it. Windows XP is missing many newer time zones, so newer ones are matched to the Windows XP time zone covering the same places. Time zones Windows XP has nothing for can't be used.
-- **Your account:** Windows XP's answer file can only set the password of the built in Administrator account, so your account is created by a short script Setup runs when it finishes. The script deletes itself when done, and writes what it did, without your password, to `C:\WINDOWS\wininstall.log`. The Administrator account is given the same password as your account.
-- **Text:** Windows XP's answer file is plain text, so your user name, full name and password can only use plain English letters, numbers and symbols, and can't contain double quotes.
+For Windows Vista and later, the answers are written to `Windows\Panther\unattend.xml`,Ton Windows XP the answers are written to the `WINNT.SIF` answer file text mode Setup already reads.On Windows XP the answer file can only set the password of the built in Administrator account, so your account is created by a short script Setup runs when it finishes. The script deletes itself when done, and writes what it did, without your password, to `C:\WINDOWS\wininstall.log`. The Administrator account is given the same password as your account.
 
 ## Install.esd files (not supported)
 At this time, ISO files that contain an install.esd file, such as the ISO files generated by the Windows Media Creation Tool, are currently **not supported**. If you feed wininstall an ISO with one of these files it will be refused. You should try to use a genuine ISO file directly from Microsoft if possible. I recommend using Mass Grave's [Microsoft Software Download Listing](https://msdl.gravesoft.dev/). It allows you to download genuine Windows ISO's directly from Microsoft's servers. You can also just go to [Microsoft's official site](https://www.microsoft.com/en-us/software-download/windows11) and download the ISO from there.
